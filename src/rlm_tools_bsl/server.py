@@ -37,6 +37,62 @@ session_manager = SessionManager(
 _sandboxes: dict[str, Sandbox] = {}
 _sandboxes_lock = threading.Lock()
 
+_BASE_SANDBOX_HELPERS = {
+    "read_file", "read_files",
+    "grep", "grep_summary", "grep_read",
+    "glob_files", "tree", "find_files",
+}
+
+_BSL_SANDBOX_HELPERS = {
+    "help",
+    "find_module", "find_by_type",
+    "extract_procedures", "find_exports",
+    "safe_grep", "read_procedure",
+    "find_callers", "find_callers_context",
+    "parse_object_xml", "analyze_subsystem",
+    "find_custom_modifications", "analyze_object",
+}
+
+_OPTIONAL_SANDBOX_HELPERS = {"llm_query", "llm_query_batched"}
+
+_EXCLUDED_VARIABLES = (
+    _BASE_SANDBOX_HELPERS
+    | _BSL_SANDBOX_HELPERS
+    | _OPTIONAL_SANDBOX_HELPERS
+)
+
+
+def _build_available_functions(has_llm_tools: bool) -> list[str]:
+    functions = [
+        "help(task='') -> str  # get recipe for your task, e.g. help('find exports') or help('граф вызовов')",
+        "find_module(name) -> list[dict] keys: path, category, object_name, module_type",
+        "find_by_type(category, name='') -> list[dict]. Categories: CommonModules, Documents, Catalogs, InformationRegisters, AccumulationRegisters, AccountingRegisters, CalculationRegisters, Reports, DataProcessors, Constants",
+        "find_exports(path) -> list[dict] keys: name, line, is_export, type, params",
+        "extract_procedures(path) -> list[dict] keys: name, type, line, end_line, is_export, params",
+        "find_callers_context(proc_name, module_hint='', offset=0, limit=50) -> {callers: [...], _meta: {total_files, has_more}}",
+        "find_callers(proc_name, module_hint='', max_files=20) -> list[dict] keys: file, line, text",
+        "safe_grep(pattern, name_hint='', max_files=20) -> list[dict] keys: file, line, text",
+        "read_procedure(path, proc_name) -> str|None",
+        "parse_object_xml(path) -> dict  # parse 1C metadata XML: attributes, tabular sections, dimensions, resources",
+        "analyze_subsystem(name) -> dict  # find subsystem, parse composition, classify custom/standard objects",
+        "find_custom_modifications(object_name, custom_prefixes=['лтх',...]) -> dict  # find custom code in object modules",
+        "analyze_object(name) -> dict  # full object profile: XML metadata + all modules + procedures + exports",
+        "read_file(path) -> str",
+        "read_files(paths) -> dict[path, content]",
+        "grep(pattern, path='.') -> list[dict] keys: file, line, text",
+        "grep_summary(pattern, path='.') -> compact grouped string",
+        "grep_read(pattern, path='.', max_files=10, context_lines=0) -> {matches, files, summary}",
+        "glob_files(pattern) -> list[str]",
+        "tree(path='.', max_depth=3) -> str",
+        "find_files(name) -> list[str]",
+    ]
+    if has_llm_tools:
+        functions.extend([
+            "llm_query(prompt, context='')",
+            "llm_query_batched(prompts, context='')",
+        ])
+    return functions
+
 
 from rlm_tools_bsl.helpers import _SKIP_DIRS, _BINARY_EXTENSIONS
 
@@ -248,34 +304,7 @@ def _rlm_start(
             ensure_ascii=False,
         )
 
-    available_functions = [
-        "help(task='') -> str  # get recipe for your task, e.g. help('find exports') or help('граф вызовов')",
-        "find_module(name) -> list[dict] keys: path, category, object_name, module_type",
-        "find_by_type(category, name='') -> list[dict]. Categories: CommonModules, Documents, Catalogs, InformationRegisters, AccumulationRegisters, Reports, DataProcessors",
-        "find_exports(path) -> list[dict] keys: name, line, is_export, type, params",
-        "extract_procedures(path) -> list[dict] keys: name, type, line, end_line, is_export, params",
-        "find_callers_context(proc_name, module_hint='', offset=0, limit=50) -> {callers: [...], _meta: {total_files, has_more}}",
-        "find_callers(proc_name, module_hint='', max_files=20) -> list[dict] keys: file, line, text",
-        "safe_grep(pattern, name_hint='', max_files=20) -> list[dict] keys: file, line, text",
-        "read_procedure(path, proc_name) -> str|None",
-        "parse_object_xml(path) -> dict  # parse 1C metadata XML: attributes, tabular sections, dimensions, resources",
-        "analyze_subsystem(name) -> dict  # find subsystem, parse composition, classify custom/standard objects",
-        "find_custom_modifications(object_name, custom_prefixes=['лтх',...]) -> dict  # find custom code in object modules",
-        "analyze_object(name) -> dict  # full object profile: XML metadata + all modules + procedures + exports",
-        "read_file(path) -> str",
-        "read_files(paths) -> dict[path, content]",
-        "grep(pattern, path='.') -> list[dict] keys: file, line, text",
-        "grep_summary(pattern, path='.') -> compact grouped string",
-        "grep_read(pattern, path='.', max_files=10, context_lines=0) -> {matches, files, summary}",
-        "glob_files(pattern) -> list[str]",
-        "tree(path='.', max_depth=3) -> str",
-        "find_files(name) -> list[str]",
-    ]
-    if has_llm_tools:
-        available_functions.extend([
-            "llm_query(prompt, context='')",
-            "llm_query_batched(prompts, context='')",
-        ])
+    available_functions = _build_available_functions(has_llm_tools)
 
     response: dict = {
         "session_id": session_id,
@@ -343,15 +372,7 @@ def _rlm_execute(
     if detail_level == "full":
         current_vars = set(result.variables)
         previous_vars = getattr(session, "_last_reported_vars", set())
-        excluded_vars = {
-            "read_file", "read_files",
-            "grep", "grep_summary", "grep_read",
-            "glob_files", "tree", "find_files",
-            "find_module", "find_by_type",
-            "extract_procedures", "find_exports",
-            "safe_grep", "read_procedure", "find_callers", "parse_object_xml",
-            "llm_query", "llm_query_batched",
-        }
+        excluded_vars = _EXCLUDED_VARIABLES
         new_vars = sorted(
             v for v in (current_vars - previous_vars)
             if v not in excluded_vars
