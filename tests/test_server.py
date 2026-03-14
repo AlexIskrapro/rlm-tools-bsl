@@ -259,9 +259,30 @@ def test_full_detail_excludes_helper_functions_from_variables():
         assert "extract_procedures" not in result["variables"]
         assert "safe_grep" not in result["variables"]
         assert "find_files" not in result["variables"]
+        assert "find_callers_context" not in result["variables"]
+        assert "analyze_subsystem" not in result["variables"]
+        assert "find_custom_modifications" not in result["variables"]
+        assert "analyze_object" not in result["variables"]
 
         _rlm_end(session_id)
 
+
+
+
+def test_available_functions_include_full_bsl_toolset():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        open(os.path.join(tmpdir, "a.bsl"), "w").close()
+
+        result = _rlm_start(path=tmpdir, query="tools list")
+        data = json.loads(result)
+        available = data["available_functions"]
+
+        assert any("find_by_type(category, name='')" in item and "AccountingRegisters" in item and "CalculationRegisters" in item and "Constants" in item for item in available)
+        assert any(item.startswith("analyze_subsystem(") for item in available)
+        assert any(item.startswith("find_custom_modifications(") for item in available)
+        assert any(item.startswith("analyze_object(") for item in available)
+
+        _rlm_end(data["session_id"])
 
 def test_config_format_returned():
     with tempfile.TemporaryDirectory() as tmpdir:
